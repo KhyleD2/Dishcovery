@@ -1,4 +1,5 @@
-﻿import 'dart:typed_data';
+﻿import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -212,6 +213,8 @@ class _ManageRecipesSectionState extends State<_ManageRecipesSection> {
   // ── My-recipes panel toggle ───────────────────────────────────────────────
   static const _categories = ['All', 'Food', 'Drink'];
 
+  void _refresh() => setState(() {});
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -279,6 +282,48 @@ class _ManageRecipesSectionState extends State<_ManageRecipesSection> {
             }).toList(),
           ),
           const SizedBox(height: 20),
+
+          // ── Chef-owned recipes panel (restore cover images + edit/delete) ──
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance
+                .collection('recipes')
+                .where('chefId', isEqualTo: widget.chefId)
+                .orderBy('createdAt', descending: true)
+                .snapshots(),
+            builder: (context, chefSnapshot) {
+              if (chefSnapshot.hasError) {
+                return const SizedBox();
+              }
+
+              final myRecipes = (chefSnapshot.data?.docs ?? [])
+                  .map((doc) => Recipe.fromMap(
+                      doc.data() as Map<String, dynamic>, doc.id))
+                  .toList();
+
+              if (myRecipes.isEmpty) {
+                return const SizedBox();
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('My Recipes',
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.orange)),
+                  const SizedBox(height: 10),
+                  ...myRecipes
+                      .take(3)
+                      .map((recipe) => _ManagingRecipeCard(
+                          recipe: recipe, onChanged: _refresh))
+                      .toList(),
+                  const SizedBox(height: 20),
+                ],
+              );
+            },
+          ),
+
           // ── Public recipe feed — real-time stream ─────────────────────
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
@@ -286,13 +331,21 @@ class _ManageRecipesSectionState extends State<_ManageRecipesSection> {
                 .orderBy('createdAt', descending: true)
                 .snapshots(),
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                    child: CircularProgressIndicator(color: Colors.orange));
-              }
               if (snapshot.hasError) {
-                return Center(child: Text('Error: ${snapshot.error}'));
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Column(
+                      children: [
+                        Icon(Icons.error_outline, size: 48, color: Colors.orange.shade300),
+                        const SizedBox(height: 12),
+                        const Text('Unable to load recipes'),
+                      ],
+                    ),
+                  ),
+                );
               }
+              
               final allRecipes = (snapshot.data?.docs ?? [])
                   .map((doc) => Recipe.fromMap(
                       doc.data() as Map<String, dynamic>, doc.id))
@@ -1199,7 +1252,7 @@ class _RecipeEditorDialogState extends State<RecipeEditorDialog> {
                 ),
                 if (_isPremium) ...[
                   const SizedBox(height: 10),
-                  _buildTextField(_priceController, 'Premium Price (₱)',
+                  _buildTextField(_priceController, 'Premium Price (PHP)',
                       keyboardType: const TextInputType.numberWithOptions(
                           decimal: true)),
                 ],
@@ -1657,7 +1710,7 @@ class _ChefUploadSectionState extends State<_ChefUploadSection> {
       ),
       if (_isPremium) ...[
         const SizedBox(height: 12),
-        _buildTextField(_priceController, 'Premium Price (₱)',
+        _buildTextField(_priceController, 'Premium Price (PHP)',
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true)),
       ],
@@ -1811,29 +1864,92 @@ class _ChefUploadSectionState extends State<_ChefUploadSection> {
 // EARNINGS / VIEW SALES  (third tab — kept as required)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _EarningsSection extends StatelessWidget {
+class _EarningsSection extends StatefulWidget {
   final String chefId;
   const _EarningsSection({required this.chefId});
 
   @override
+  State<_EarningsSection> createState() => _EarningsSectionState();
+}
+
+class _EarningsSectionState extends State<_EarningsSection> {
+  late Future<List<dynamic>> _salesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _salesFuture = _loadSalesData();
+  }
+
+  @override
+  void didUpdateWidget(covariant _EarningsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chefId != widget.chefId) {
+      _salesFuture = _loadSalesData();
+    }
+  }
+
+  Future<List<dynamic>> _loadSalesData() async {
+    if (widget.chefId.isEmpty) {
+      return Future.value([]);
+    }
+    return Future.wait([
+      ChefService.getChefEarnings(widget.chefId),
+      ChefService.getChefTransactions(widget.chefId),
+    ]);
+  }
+
+  void _refresh() {
+    setState(() {
+      _salesFuture = _loadSalesData();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (widget.chefId.isEmpty) {
+      return const Center(
+        child: Text('Loading your chef sales...',
+            style: TextStyle(color: Colors.grey)),
+      );
+    }
+
     return FutureBuilder<List<dynamic>>(
-      future: Future.wait([
-        ChefService.getChefEarnings(chefId),
-        ChefService.getChefTransactions(chefId),
-      ]),
+      future: _salesFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-              child: CircularProgressIndicator(color: Colors.orange));
-        }
         if (snapshot.hasError) {
-          return Center(child: Text('Error: ${snapshot.error}'));
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Unable to load sales data. ${snapshot.error}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.grey),
+              ),
+            ),
+          );
         }
 
-        final earnings = snapshot.data?[0] as ChefEarnings;
-        final transactions =
-            snapshot.data?[1] as List<AdminTransaction>;
+        final data = snapshot.data;
+        if (data == null || data.length < 2) {
+          return const Center(
+            child: Text('No sales data available yet.',
+                style: TextStyle(color: Colors.grey)),
+          );
+        }
+
+        final earnings = data[0] as ChefEarnings;
+        final transactions = data[1] as List<AdminTransaction>;
+
+        // Calculate total sales and commission
+        final totalSales = transactions.fold<double>(
+          0, 
+          (sum, t) => sum + (t.status == 'completed' ? t.amount : 0)
+        );
+        final totalCommission = transactions.fold<double>(
+          0, 
+          (sum, t) => sum + (t.status == 'completed' ? t.adminCommission : 0)
+        );
 
         return ListView(padding: const EdgeInsets.all(16), children: [
           // Same header style
@@ -1864,7 +1980,7 @@ class _EarningsSection extends StatelessWidget {
                             fontSize: 16, color: Colors.black54)),
                     const SizedBox(height: 8),
                     Text(
-                      '₱${earnings.totalEarnings.toStringAsFixed(2)}',
+                      'PHP ${earnings.totalEarnings.toStringAsFixed(2)}',
                       style: const TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.bold,
@@ -1880,6 +1996,72 @@ class _EarningsSection extends StatelessWidget {
                           label: 'Recipe Sales',
                           value: '${earnings.recipeSales}'),
                     ]),
+                  ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18)),
+            elevation: 2,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Sales Breakdown',
+                        style: TextStyle(
+                            fontSize: 16, 
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87)),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Total Sales:',
+                            style: TextStyle(fontSize: 15, color: Colors.black87)),
+                        Text(
+                          'PHP ${totalSales.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Platform Commission (15%):',
+                            style: TextStyle(fontSize: 14, color: Colors.grey.shade700)),
+                        Text(
+                          '- PHP ${totalCommission.toStringAsFixed(2)}',
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.red.shade600),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Your Earnings:',
+                            style: TextStyle(
+                                fontSize: 16, 
+                                fontWeight: FontWeight.bold,
+                                color: Colors.black87)),
+                        Text(
+                          'PHP ${earnings.totalEarnings.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.orange),
+                        ),
+                      ],
+                    ),
                   ]),
             ),
           ),
@@ -1956,12 +2138,45 @@ class _TransactionHistoryCard extends StatelessWidget {
         title: Text(transaction.recipeTitle.isNotEmpty
             ? transaction.recipeTitle
             : transaction.type),
-        subtitle: Text(
-            '${transaction.date.toLocal().toString().split(' ').first} • ${transaction.status}'),
-        trailing: Text(
-          '₱${transaction.amount.toStringAsFixed(2)}',
-          style: const TextStyle(
-              fontWeight: FontWeight.bold, color: Colors.orange),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 4),
+            Text(
+              'Buyer: ${transaction.userName}',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '${transaction.date.toLocal().toString().split(' ').first} • ${transaction.status}',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+            ),
+          ],
+        ),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              'PHP ${transaction.chefEarnings.toStringAsFixed(2)}',
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, 
+                  color: Colors.orange,
+                  fontSize: 16),
+            ),
+            Text(
+              'Total: PHP ${transaction.amount.toStringAsFixed(2)}',
+              style: TextStyle(
+                  fontSize: 11, 
+                  color: Colors.grey.shade600),
+            ),
+            Text(
+              'Commission: PHP ${transaction.adminCommission.toStringAsFixed(2)}',
+              style: TextStyle(
+                  fontSize: 10, 
+                  color: Colors.grey.shade500),
+            ),
+          ],
         ),
       ),
     );
@@ -2081,16 +2296,14 @@ class _ChefProfileSectionState extends State<_ChefProfileSection> {
       future: Future.wait([
         ChefService.getChefRecipes(widget.chefId),
         ChefService.getChefTransactions(widget.chefId),
+        UserService.getChefApplicationStatus(widget.chefId),
       ]),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-              child: CircularProgressIndicator(color: Colors.orange));
-        }
-
         final recipes = snapshot.data?[0] as List<Recipe>? ?? [];
         final transactions =
             snapshot.data?[1] as List<AdminTransaction>? ?? [];
+        final application =
+            snapshot.data?[2] as Map<String, dynamic>?;
 
         return ListView(padding: const EdgeInsets.all(16), children: [
           const Text('Profile',
@@ -2278,6 +2491,37 @@ class _ChefProfileSectionState extends State<_ChefProfileSection> {
           ),
 
           const SizedBox(height: 20),
+          if (application != null) ...[
+            if ((application['status'] as String? ?? 'pending').toLowerCase() ==
+                'rejected')
+              _ApplicationNotificationCard(
+                message:
+                    'Your chef application has been rejected. Please submit another application below.',
+              ),
+            const SizedBox(height: 12),
+            _ChefApplicationStatusCard(application: application),
+            if ((application['status'] as String? ?? 'pending').toLowerCase() ==
+                'rejected') ...[
+              const SizedBox(height: 12),
+              _ApplyChefButton(
+                userId: widget.chefId,
+                displayName: widget.chefName,
+                email: widget.email,
+                buttonLabel: 'Submit Another Application',
+                onSubmitted: () => setState(() {}),
+              ),
+            ],
+          ] else ...[
+            _ApplyChefButton(
+              userId: widget.chefId,
+              displayName: widget.chefName,
+              email: widget.email,
+              buttonLabel: 'Apply to Become a Verified Chef',
+              onSubmitted: () => setState(() {}),
+            ),
+          ],
+
+          const SizedBox(height: 20),
           const Text('Your Recipes',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 10),
@@ -2316,6 +2560,641 @@ class _ProfileStat extends StatelessWidget {
                   fontSize: 20, fontWeight: FontWeight.bold)),
         ]),
       ),
+    );
+  }
+}
+
+class _ApplicationNotificationCard extends StatelessWidget {
+  final String message;
+  const _ApplicationNotificationCard({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: Colors.orange.shade50,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, color: Colors.orange),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                    color: Colors.orange.shade900,
+                    fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChefApplicationStatusCard extends StatelessWidget {
+  final Map<String, dynamic> application;
+  const _ChefApplicationStatusCard({required this.application});
+
+  @override
+  Widget build(BuildContext context) {
+    final status = application['status'] ?? 'pending';
+    final validIdUrl = application['validIdUrl'] ?? '';
+    final credentialsUrl = application['credentialsUrl'] ?? '';
+    final sampleUrls = List<String>.from(application['sampleRecipeUrls'] ?? []);
+
+    return Card(
+      shape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Chef Application',
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.orange)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text('Status: ',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _statusColor(status).withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    status.toString().toUpperCase(),
+                    style: TextStyle(
+                        color: _statusColor(status),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text('Bio', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(application['bio'] ?? '',
+                style: const TextStyle(color: Colors.black87)),
+            const SizedBox(height: 16),
+            if (validIdUrl.isNotEmpty) ...[
+              const Text('Valid ID',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              _ApplicationImage(url: validIdUrl),
+              const SizedBox(height: 16),
+            ],
+            if (credentialsUrl.isNotEmpty) ...[
+              const Text('Credentials',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              _ApplicationImage(url: credentialsUrl),
+              const SizedBox(height: 16),
+            ],
+            if (sampleUrls.isNotEmpty) ...[
+              const Text('Sample Recipes',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              ...sampleUrls.map((url) {
+                final isImage = url.startsWith('data:image') ||
+                    url.contains('.jpg') ||
+                    url.contains('.jpeg') ||
+                    url.contains('.png') ||
+                    url.contains('.webp');
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: isImage
+                      ? _ApplicationImage(url: url)
+                      : Text(url,
+                          style: const TextStyle(color: Colors.blueAccent),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 2),
+                );
+              }),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _statusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'approved':
+        return Colors.green;
+      case 'rejected':
+        return Colors.red;
+      default:
+        return Colors.orange;
+    }
+  }
+}
+
+class _ApplyChefButton extends StatefulWidget {
+  final String userId;
+  final String displayName;
+  final String email;
+  final String buttonLabel;
+  final VoidCallback onSubmitted;
+
+  const _ApplyChefButton({
+    required this.userId,
+    required this.displayName,
+    required this.email,
+    required this.buttonLabel,
+    required this.onSubmitted,
+  });
+
+  @override
+  State<_ApplyChefButton> createState() => _ApplyChefButtonState();
+}
+
+class _ApplyChefButtonState extends State<_ApplyChefButton> {
+  bool _showForm = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_showForm) {
+      return SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () => setState(() => _showForm = true),
+          style: OutlinedButton.styleFrom(
+            side: const BorderSide(color: Colors.orange, width: 1.5),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14)),
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+          icon: const Icon(Icons.verified_user, color: Colors.orange),
+          label: Text(
+            widget.buttonLabel,
+            style: const TextStyle(
+                color: Colors.orange,
+                fontWeight: FontWeight.w600,
+                fontSize: 15),
+          ),
+        ),
+      );
+    }
+    return _ChefApplicationForm(
+      userId: widget.userId,
+      displayName: widget.displayName,
+      email: widget.email,
+      onSubmitted: widget.onSubmitted,
+    );
+  }
+}
+
+class _ChefApplicationForm extends StatefulWidget {
+  final String userId;
+  final String displayName;
+  final String email;
+  final VoidCallback onSubmitted;
+
+  const _ChefApplicationForm({
+    required this.userId,
+    required this.displayName,
+    required this.email,
+    required this.onSubmitted,
+  });
+
+  @override
+  State<_ChefApplicationForm> createState() => _ChefApplicationFormState();
+}
+
+class _ChefApplicationFormState extends State<_ChefApplicationForm> {
+  final _bioController = TextEditingController();
+  final _idUrlController = TextEditingController();
+  final _credentialsUrlController = TextEditingController();
+  final _sampleRecipeControllers = <TextEditingController>[TextEditingController()];
+  bool _isSubmitting = false;
+
+  final ImagePicker _picker = ImagePicker();
+  Uint8List? _idImageBytes;
+  bool _uploadingId = false;
+  Uint8List? _credImageBytes;
+  bool _uploadingCred = false;
+
+  @override
+  void dispose() {
+    _bioController.dispose();
+    _idUrlController.dispose();
+    _credentialsUrlController.dispose();
+    for (final c in _sampleRecipeControllers) c.dispose();
+    super.dispose();
+  }
+
+  Future<String?> _uploadImage(XFile file, Uint8List bytes, String folder) async {
+    try {
+      final contentType =
+          file.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+      final ref = FirebaseStorage.instance
+          .ref()
+          .child(folder)
+          .child(widget.userId)
+          .child('${DateTime.now().millisecondsSinceEpoch}_${file.name}');
+      final snapshot =
+          await ref.putData(bytes, SettableMetadata(contentType: contentType));
+      return await snapshot.ref.getDownloadURL();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _pickIdImage() async {
+    final picked = await _picker.pickImage(
+        source: ImageSource.gallery, maxWidth: 1024, imageQuality: 80);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    setState(() {
+      _idImageBytes = bytes;
+      _uploadingId = true;
+    });
+    final url = await _uploadImage(picked, bytes, 'chef_applications/ids');
+    setState(() {
+      _uploadingId = false;
+      if (url != null) _idUrlController.text = url;
+    });
+  }
+
+  Future<void> _pickCredImage() async {
+    final picked = await _picker.pickImage(
+        source: ImageSource.gallery, maxWidth: 1024, imageQuality: 80);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    setState(() {
+      _credImageBytes = bytes;
+      _uploadingCred = true;
+    });
+    final url =
+        await _uploadImage(picked, bytes, 'chef_applications/credentials');
+    setState(() {
+      _uploadingCred = false;
+      if (url != null) _credentialsUrlController.text = url;
+    });
+  }
+
+  Future<void> _submitApplication() async {
+    final sampleUrls = _sampleRecipeControllers
+        .map((c) => c.text.trim())
+        .where((url) => url.isNotEmpty)
+        .toList();
+    if (_bioController.text.trim().isEmpty ||
+        _idUrlController.text.trim().isEmpty ||
+        _credentialsUrlController.text.trim().isEmpty ||
+        sampleUrls.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Please fill all fields and add at least one sample recipe URL.')));
+      return;
+    }
+
+    final agreed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(children: [
+            Icon(Icons.gavel, color: Colors.orange, size: 22),
+            const SizedBox(width: 10),
+            const Text('Terms & Conditions',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          ]),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'By submitting this application, you agree to the following:',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  const SizedBox(height: 14),
+                  const _TncRow(
+                      icon: Icons.upload_file,
+                      text:
+                          'Your personal data (name, email, bio, valid ID, and credentials) will be collected and reviewed by the Dishcovery admin team for verification purposes.'),
+                  const _TncRow(
+                      icon: Icons.lock_outline,
+                      text:
+                          'Your submitted documents will be stored securely and used solely for chef verification. They will not be shared with third parties.'),
+                  const _TncRow(
+                      icon: Icons.verified_user,
+                      text:
+                          'Approval is not guaranteed. The admin team reserves the right to approve or reject any application at their discretion.'),
+                  const _TncRow(
+                      icon: Icons.star_outline,
+                      text:
+                          'Once verified, you agree to follow Dishcovery content guidelines when uploading and selling premium recipes.'),
+                  const _TncRow(
+                      icon: Icons.monetization_on_outlined,
+                      text:
+                          'A platform commission (currently 15%) will be deducted from all premium recipe sales as per the platform revenue policy.'),
+                  const _TncRow(
+                      icon: Icons.info_outline,
+                      text:
+                          'Providing false or misleading information may result in permanent account suspension.'),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'By tapping "I Agree & Submit", you confirm that all information provided is accurate and that you have read and understood these terms.',
+                      style: TextStyle(fontSize: 12, color: Colors.black87),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('I Agree & Submit',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (agreed != true) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await UserService.submitChefApplication(
+        uid: widget.userId,
+        name: widget.displayName,
+        email: widget.email,
+        bio: _bioController.text.trim(),
+        validIdUrl: _idUrlController.text.trim(),
+        credentialsUrl: _credentialsUrlController.text.trim(),
+        sampleRecipeUrls: sampleUrls,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Application submitted. Await admin review.')));
+        widget.onSubmitted();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Submission failed: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Apply to Become Verified Chef',
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.orange)),
+            const SizedBox(height: 12),
+            const Text('Submit your bio, valid ID, credentials and sample recipes.',
+                style: TextStyle(color: Colors.black87)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _bioController,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: 'Bio',
+                filled: true,
+                fillColor: Colors.orange.shade50,
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _idUrlController,
+                  decoration: InputDecoration(
+                    labelText: 'Valid ID URL',
+                    filled: true,
+                    fillColor: Colors.orange.shade50,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                icon: _uploadingId
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : const Icon(Icons.upload_file),
+                label: const Text('Upload ID'),
+                onPressed: _uploadingId ? null : _pickIdImage,
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.orange.shade100,
+                    foregroundColor: Colors.orange.shade900),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _credentialsUrlController,
+                  decoration: InputDecoration(
+                    labelText: 'Credentials URL',
+                    filled: true,
+                    fillColor: Colors.orange.shade50,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                icon: _uploadingCred
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : const Icon(Icons.upload_file),
+                label: const Text('Upload Cred'),
+                onPressed: _uploadingCred ? null : _pickCredImage,
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.orange.shade100,
+                    foregroundColor: Colors.orange.shade900),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            const Text('Sample Recipe URLs',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            ..._sampleRecipeControllers.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final controller = entry.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      decoration: InputDecoration(
+                        labelText: 'Sample Recipe ${idx + 1}',
+                        filled: true,
+                        fillColor: Colors.orange.shade50,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (_sampleRecipeControllers.length > 1)
+                    IconButton(
+                      icon: const Icon(Icons.remove_circle,
+                          color: Colors.red, size: 24),
+                      onPressed: () => setState(() {
+                        controller.dispose();
+                        _sampleRecipeControllers.removeAt(idx);
+                      }),
+                    ),
+                ]),
+              );
+            }),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => setState(() =>
+                    _sampleRecipeControllers.add(TextEditingController())),
+                icon: const Icon(Icons.add, color: Colors.orange),
+                label: const Text('Add Recipe URL',
+                    style: TextStyle(color: Colors.orange)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _isSubmitting ? null : _submitApplication,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orange,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                child: _isSubmitting
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                            strokeWidth: 2))
+                    : const Text('I Agree & Submit',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ApplicationImage extends StatelessWidget {
+  final String url;
+
+  const _ApplicationImage({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget imageWidget;
+    if (url.startsWith('data:image')) {
+      try {
+        final base64Str = url.substring(url.indexOf(',') + 1);
+        final bytes = base64Decode(base64Str);
+        imageWidget = Image.memory(bytes, fit: BoxFit.contain, width: double.infinity);
+      } catch (_) {
+        imageWidget = const Center(
+            child: Text('Could not decode image',
+                style: TextStyle(color: Colors.grey)));
+      }
+    } else if (url.startsWith('http')) {
+      imageWidget = Image.network(url,
+          fit: BoxFit.contain,
+          width: double.infinity,
+          errorBuilder: (_, __, ___) => const Center(
+              child: Icon(Icons.broken_image, size: 48, color: Colors.orange)));
+    } else {
+      imageWidget = const Center(
+          child: Text('No image available', style: TextStyle(color: Colors.grey)));
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(maxHeight: 220),
+        color: Colors.orange.shade50,
+        child: imageWidget,
+      ),
+    );
+  }
+}
+
+class _TncRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _TncRow({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 18, color: Colors.orange),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 13, height: 1.4))),
+      ]),
     );
   }
 }

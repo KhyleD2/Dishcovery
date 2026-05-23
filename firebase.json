@@ -1,1 +1,6 @@
-{"flutter":{"platforms":{"dart":{"lib/firebase_options.dart":{"projectId":"discovery-2c7bd","configurations":{"web":"1:694555932671:web:150020d1d89e1a999159ca"}}}}}}
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

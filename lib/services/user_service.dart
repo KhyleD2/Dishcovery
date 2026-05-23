@@ -46,12 +46,24 @@ class UserService {
   }
 
   /// Gets the user role from Firestore
-  static Future<String> getUserRole(String uid) async {
+  static Future<String> getUserRole(String uid, {String? email}) async {
     try {
       final profile = await getUserProfile(uid);
-      return profile?['role'] ?? 'user';
+      final role = (profile?['role'] as String?)?.toLowerCase() ?? '';
+      if (role.isNotEmpty) {
+        return role;
+      }
+      final normalizedEmail = email?.toLowerCase();
+      if (normalizedEmail == 'admin@dishcovery.com') {
+        return 'admin';
+      }
+      return 'user';
     } catch (e) {
-      // If there's an error getting the profile, default to 'user'
+      // If there's an error getting the profile, fallback to admin email detection
+      final normalizedEmail = email?.toLowerCase();
+      if (normalizedEmail == 'admin@dishcovery.com') {
+        return 'admin';
+      }
       return 'user';
     }
   }

@@ -112,14 +112,39 @@ class ChefEarnings {
     required this.lastUpdated,
   });
 
+  static double _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
+  }
+
+  static int _toInt(dynamic value) {
+    if (value is int) return value;
+    if (value is double) return value.toInt();
+    if (value is String) {
+      return int.tryParse(value) ?? double.tryParse(value)?.toInt() ?? 0;
+    }
+    return 0;
+  }
+
+  static DateTime _toDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
+    if (value is String) {
+      return DateTime.tryParse(value) ?? DateTime.now();
+    }
+    return DateTime.now();
+  }
+
   factory ChefEarnings.fromMap(Map<String, dynamic> data, String chefId) {
     return ChefEarnings(
       chefId: chefId,
-      totalEarnings: (data['totalEarnings'] ?? 0).toDouble(),
-      monthlyEarnings: (data['monthlyEarnings'] ?? 0).toDouble(),
-      recipeSales: data['recipeSales'] ?? 0,
-      premiumSales: data['premiumSales'] ?? 0,
-      lastUpdated: (data['lastUpdated'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      totalEarnings: _toDouble(data['totalEarnings']),
+      monthlyEarnings: _toDouble(data['monthlyEarnings']),
+      recipeSales: _toInt(data['recipeSales']),
+      premiumSales: _toInt(data['premiumSales']),
+      lastUpdated: _toDate(data['lastUpdated']),
     );
   }
 

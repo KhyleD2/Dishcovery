@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/chef_models.dart';
+import '../models/admin_models.dart';
 import '../services/chef_service.dart';
 import '../services/user_service.dart';
 import 'chef_dashboard_screen.dart';
@@ -179,9 +180,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // RECIPE BROWSER TAB
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _RecipeBrowserTab extends StatelessWidget {
   final String searchQuery;
   final String selectedCategory;
@@ -199,9 +200,6 @@ class _RecipeBrowserTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (FirebaseAuth.instance.currentUser == null) {
-      return const Center(child: CircularProgressIndicator(color: Colors.orange));
-    }
     return RefreshIndicator(
       onRefresh: () async {},
       child: ListView(
@@ -229,11 +227,19 @@ class _RecipeBrowserTab extends StatelessWidget {
                 .orderBy('createdAt', descending: true)
                 .snapshots(),
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator(color: Colors.orange));
-              }
               if (snapshot.hasError) {
-                return Center(child: Text('Error: ${snapshot.error}'));
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Column(
+                      children: [
+                        Icon(Icons.error_outline, size: 48, color: Colors.orange.shade300),
+                        const SizedBox(height: 12),
+                        const Text('Unable to load recipes'),
+                      ],
+                    ),
+                  ),
+                );
               }
               final allRecipes = (snapshot.data?.docs ?? [])
                   .map((doc) => Recipe.fromMap(
@@ -332,9 +338,9 @@ class _CategoryFilter extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // RECIPE IMAGE WIDGET (fixes broken image issue)
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _RecipeImage extends StatelessWidget {
   final String imageUrl;
   final double height;
@@ -381,9 +387,9 @@ class _RecipeImage extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PAYMENT MODAL
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _PaymentModal extends StatefulWidget {
   final Recipe recipe;
   final String userId;
@@ -418,6 +424,14 @@ class _PaymentModalState extends State<_PaymentModal> {
       return;
     }
 
+    // Validate payment info
+    if (_paymentInfoController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter your payment details.')),
+      );
+      return;
+    }
+
     setState(() => _isProcessing = true);
 
     try {
@@ -426,14 +440,16 @@ class _PaymentModalState extends State<_PaymentModal> {
       final totalAmount = widget.recipe.premiumPrice ?? 0.0;
       final adminCommission = totalAmount * commissionRate;
       final chefEarnings = totalAmount - adminCommission;
+      final now = DateTime.now();
 
       // Save transaction to Firestore with payment details and type
-      final transactionRef = await FirebaseFirestore.instance.collection('transactions').add({
+      await FirebaseFirestore.instance.collection('transactions').add({
         'userId': widget.userId,
         'userName': user?.displayName ?? user?.email ?? '',
         'recipeId': widget.recipe.id,
         'recipeTitle': widget.recipe.title,
         'chefId': widget.recipe.chefId,
+        'chefName': widget.recipe.chefName,
         'amount': totalAmount,
         'adminCommission': adminCommission,
         'chefEarnings': chefEarnings,
@@ -441,7 +457,8 @@ class _PaymentModalState extends State<_PaymentModal> {
         'paymentDetails': _paymentInfoController.text.trim(),
         'type': 'recipe_sale',
         'status': 'completed',
-        'createdAt': Timestamp.now(),
+        'date': Timestamp.fromDate(now), // For admin dashboard
+        'createdAt': FieldValue.serverTimestamp(),
       });
 
       // Update chef earnings: increment recipeSales and add to earnings
@@ -452,7 +469,7 @@ class _PaymentModalState extends State<_PaymentModal> {
           'totalEarnings': FieldValue.increment(chefEarnings),
           'monthlyEarnings': FieldValue.increment(chefEarnings),
           'recipeSales': FieldValue.increment(1),
-          'lastUpdated': Timestamp.now(),
+          'lastUpdated': FieldValue.serverTimestamp(),
         });
       } else {
         await earningsRef.set({
@@ -460,26 +477,99 @@ class _PaymentModalState extends State<_PaymentModal> {
           'monthlyEarnings': chefEarnings,
           'recipeSales': 1,
           'premiumSales': 0,
-          'lastUpdated': Timestamp.now(),
+          'lastUpdated': FieldValue.serverTimestamp(),
         });
       }
 
       if (!mounted) return;
       Navigator.pop(context); // close modal
-      widget.onPurchaseSuccess();
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
+      
+      // Show success confirmation dialog
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
             children: const [
-              Icon(Icons.check_circle, color: Colors.white),
-              SizedBox(width: 10),
-              Text('Payment successful! Recipe unlocked.'),
+              Icon(Icons.check_circle, color: Colors.green, size: 32),
+              SizedBox(width: 12),
+              Text('Payment Successful!'),
             ],
           ),
-          backgroundColor: Colors.green,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your payment has been processed successfully.',
+                style: TextStyle(fontSize: 16),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.recipe.title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Amount Paid:'),
+                        Text(
+                          'PHP ${totalAmount.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.green,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '🎉 Recipe unlocked! You can now view the full recipe details.',
+                style: TextStyle(
+                  color: Colors.green,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              ),
+              child: const Text(
+                'View Recipe',
+                style: TextStyle(color: Colors.white, fontSize: 16),
+              ),
+            ),
+          ],
         ),
       );
+      
+      // Update purchase status and open detail
+      widget.onPurchaseSuccess();
     } catch (e) {
       if (mounted) {
         setState(() => _isProcessing = false);
@@ -554,7 +644,7 @@ class _PaymentModalState extends State<_PaymentModal> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        '₱${price.toStringAsFixed(2)}',
+                        'PHP ${price.toStringAsFixed(2)}',
                         style: TextStyle(
                             color: Colors.orange.shade800,
                             fontWeight: FontWeight.w700,
@@ -654,7 +744,7 @@ class _PaymentModalState extends State<_PaymentModal> {
                       child: CircularProgressIndicator(
                           color: Colors.white, strokeWidth: 2))
                   : Text(
-                      'Pay ₱${price.toStringAsFixed(2)}',
+                      'Pay PHP ${price.toStringAsFixed(2)}',
                       style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -677,9 +767,9 @@ class _PaymentModalState extends State<_PaymentModal> {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // RECIPE CARD
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _RecipeCard extends StatefulWidget {
   final Recipe recipe;
 
@@ -899,19 +989,19 @@ class _RecipeCardState extends State<_RecipeCard> {
 
   /// Called when user taps the card image or title
   void _onTapRecipe() {
-    // Not premium → go straight to detail
+    // Not premium â†’ go straight to detail
     if (!widget.recipe.isPremium) {
       _openDetail();
       return;
     }
 
-    // Premium + already purchased → go to detail
+    // Premium + already purchased â†’ go to detail
     if (_isPurchased) {
       _openDetail();
       return;
     }
 
-    // Premium + NOT purchased → show payment modal
+    // Premium + NOT purchased â†’ show payment modal
     _showPaymentModal();
   }
 
@@ -938,7 +1028,11 @@ class _RecipeCardState extends State<_RecipeCard> {
         userId: user!.uid,
         onPurchaseSuccess: () {
           if (mounted) {
-            setState(() => _isPurchased = true);
+            // Immediately update purchase status and refresh
+            setState(() {
+              _isPurchased = true;
+              _checkingPurchase = false;
+            });
           }
           _openDetail();
         },
@@ -957,7 +1051,7 @@ class _RecipeCardState extends State<_RecipeCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Image (always visible, lock overlay if premium & not purchased) ──
+          // â”€â”€ Image (always visible, lock overlay if premium & not purchased) â”€â”€
           GestureDetector(
             onTap: _onTapRecipe,
             child: Stack(
@@ -997,7 +1091,7 @@ class _RecipeCardState extends State<_RecipeCard> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Tap to unlock for ₱${(widget.recipe.premiumPrice ?? 0).toStringAsFixed(2)}',
+                              'Tap to unlock for PHP ${(widget.recipe.premiumPrice ?? 0).toStringAsFixed(2)}',
                               style: const TextStyle(
                                   color: Colors.white70, fontSize: 12),
                             ),
@@ -1024,7 +1118,7 @@ class _RecipeCardState extends State<_RecipeCard> {
             ),
           ),
 
-          // ── Card body ──
+          // â”€â”€ Card body â”€â”€
           Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -1189,7 +1283,7 @@ class _RecipeCardState extends State<_RecipeCard> {
                       icon: const Icon(Icons.lock_open,
                           color: Colors.white, size: 18),
                       label: Text(
-                        'Unlock for ₱${(widget.recipe.premiumPrice ?? 0).toStringAsFixed(2)}',
+                        'Unlock for PHP ${(widget.recipe.premiumPrice ?? 0).toStringAsFixed(2)}',
                         style: const TextStyle(
                             color: Colors.white, fontWeight: FontWeight.w600),
                       ),
@@ -1279,9 +1373,9 @@ class _RecipeCardState extends State<_RecipeCard> {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // RECIPE UPLOAD TAB
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _RecipeUploadTab extends StatefulWidget {
   final String chefId;
   final String chefName;
@@ -1834,9 +1928,9 @@ class _RecipeStep {
   _RecipeStep({required this.instruction, required this.photoUrl});
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // NOTIFICATION BADGE ICON (for bottom nav)
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _NotificationBadgeIcon extends StatelessWidget {
   final String uid;
   const _NotificationBadgeIcon({required this.uid});
@@ -1885,9 +1979,9 @@ class _NotificationBadgeIcon extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // NOTIFICATIONS TAB
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _NotificationsTab extends StatelessWidget {
   const _NotificationsTab();
 
@@ -1905,12 +1999,7 @@ class _NotificationsTab extends StatelessWidget {
           .limit(50)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-              child: CircularProgressIndicator(color: Colors.orange));
-        }
-
-        // Sort client-side — avoids needing a Firestore composite index
+        // Sort client-side â€” avoids needing a Firestore composite index
         final docs = [...(snapshot.data?.docs ?? [])];
         docs.sort((a, b) {
           final aTs = (a.data() as Map)['createdAt'] as Timestamp?;
@@ -1959,6 +2048,39 @@ class _NotificationsTab extends StatelessWidget {
                 final time = ts != null ? _timeAgo(ts.toDate()) : '';
 
                 final isLike = type == 'like';
+                final isComment = type == 'comment';
+                final isApproved = type == 'application_approved';
+                final isRejected = type == 'application_rejected';
+                final displayTitle = isLike
+                    ? '$actorName liked "$recipeTitle"'
+                    : isComment
+                        ? '$actorName commented on "$recipeTitle"'
+                        : isApproved
+                            ? 'Your chef application was approved.'
+                            : isRejected
+                                ? 'Your chef application was rejected.'
+                                : data['message'] as String? ?? 'You have a new notification.';
+                final icon = isLike
+                    ? Icons.favorite
+                    : isComment
+                        ? Icons.comment
+                        : isApproved
+                            ? Icons.verified_user
+                            : isRejected
+                                ? Icons.cancel
+                                : Icons.notifications;
+                final iconColor = isLike
+                    ? Colors.red
+                    : isComment
+                        ? Colors.blue
+                        : isApproved
+                            ? Colors.green
+                            : isRejected
+                                ? Colors.red
+                                : Colors.orange;
+                final subtitleText = (data['message'] as String?)?.isNotEmpty == true
+                    ? data['message'] as String?
+                    : time;
                 return Card(
                   margin: const EdgeInsets.only(bottom: 10),
                   shape: RoundedRectangleBorder(
@@ -1971,25 +2093,23 @@ class _NotificationsTab extends StatelessWidget {
                     },
                     leading: CircleAvatar(
                       backgroundColor:
-                          isLike ? Colors.red.shade100 : Colors.blue.shade100,
+                          iconColor.withOpacity(0.15),
                       child: Icon(
-                        isLike ? Icons.favorite : Icons.comment,
-                        color: isLike ? Colors.red : Colors.blue,
+                        icon,
+                        color: iconColor,
                         size: 20,
                       ),
                     ),
                     title: Text(
-                      isLike
-                          ? '$actorName liked "$recipeTitle"'
-                          : '$actorName commented on "$recipeTitle"',
+                      displayTitle,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight:
                             isRead ? FontWeight.normal : FontWeight.w600,
                       ),
                     ),
-                    subtitle: time.isNotEmpty
-                        ? Text(time,
+                    subtitle: subtitleText != null
+                        ? Text(subtitleText,
                             style: const TextStyle(
                                 fontSize: 12, color: Colors.grey))
                         : null,
@@ -2022,9 +2142,9 @@ class _NotificationsTab extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PROFILE TAB
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _ProfileTab extends StatefulWidget {
   final String userId;
   final VoidCallback? onPhotoUpdated;
@@ -2060,17 +2180,20 @@ class _ProfileTabState extends State<_ProfileTab> {
         'profile': null,
         'myRecipes': <Recipe>[],
         'purchasedRecipes': <Recipe>[],
+        'userTransactions': <AdminTransaction>[],
         'application': null
       };
     }
     final profile = await UserService.getUserProfile(widget.userId);
     final myRecipes = await ChefService.getChefRecipes(widget.userId);
     final purchasedRecipes = await ChefService.getPurchasedRecipes(widget.userId);
+    final userTransactions = await ChefService.getUserTransactions(widget.userId);
     final application = await UserService.getChefApplicationStatus(widget.userId);
     return {
       'profile': profile,
       'myRecipes': myRecipes,
       'purchasedRecipes': purchasedRecipes,
+      'userTransactions': userTransactions,
       'application': application,
     };
   }
@@ -2144,9 +2267,6 @@ class _ProfileTabState extends State<_ProfileTab> {
     return FutureBuilder<Map<String, dynamic>>(
       future: _profileFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
         if (snapshot.hasError) {
           return Center(child: Text('Error: ${snapshot.error}'));
         }
@@ -2154,6 +2274,7 @@ class _ProfileTabState extends State<_ProfileTab> {
         final profile = data['profile'] as Map<String, dynamic>?;
         final recipes = data['myRecipes'] as List<Recipe>? ?? [];
         final purchases = data['purchasedRecipes'] as List<Recipe>? ?? [];
+        final userTransactions = data['userTransactions'] as List<AdminTransaction>? ?? [];
         final application = data['application'] as Map<String, dynamic>?;
 
         final authUser = FirebaseAuth.instance.currentUser;
@@ -2332,19 +2453,40 @@ class _ProfileTabState extends State<_ProfileTab> {
                             value: purchases.length.toString()),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        _ProfileStat(
+                            title: 'Total Spent',
+                            value: 'PHP ${userTransactions.fold<double>(0, (sum, t) => sum + t.amount).toStringAsFixed(2)}'),
+                      ],
+                    ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 20),
-            if (application != null)
-              _ApplicationStatusCard(application: application)
-            else
+            if (application != null) ...[
+              _ApplicationStatusCard(application: application),
+              if ((application['status'] as String? ?? 'pending').toLowerCase() == 'rejected') ...[
+                const SizedBox(height: 12),
+                _ApplyChefButton(
+                  userId: widget.userId,
+                  displayName: displayName,
+                  email: email,
+                  buttonLabel: 'Submit Another Application',
+                  onSubmitted: () => setState(() {}),
+                ),
+              ],
+            ] else ...[
               _ApplyChefButton(
                 userId: widget.userId,
                 displayName: displayName,
                 email: email,
+                buttonLabel: 'Apply to Become a Verified Chef',
+                onSubmitted: () => setState(() {}),
               ),
+            ],
             const SizedBox(height: 20),
             const Text('My Recipes',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
@@ -2353,6 +2495,14 @@ class _ProfileTabState extends State<_ProfileTab> {
               const Text('You have not posted any recipes yet.')
             else
               ...recipes.map((recipe) => _ProfileRecipeCard(recipe: recipe)),
+            const SizedBox(height: 24),
+            const Text('Payment History',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            if (userTransactions.isEmpty)
+              const Text('No payment history yet.')
+            else
+              ...userTransactions.map((transaction) => _UserTransactionCard(transaction: transaction)),
             const SizedBox(height: 24),
             const Text('Purchased Recipes',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
@@ -2674,18 +2824,22 @@ class _ApplicationImage extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
-// APPLY CHEF BUTTON — shows form on tap
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// APPLY CHEF BUTTON â€” shows form on tap
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _ApplyChefButton extends StatefulWidget {
   final String userId;
   final String displayName;
   final String email;
+  final String buttonLabel;
+  final VoidCallback onSubmitted;
 
   const _ApplyChefButton({
     required this.userId,
     required this.displayName,
     required this.email,
+    required this.buttonLabel,
+    required this.onSubmitted,
   });
 
   @override
@@ -2694,6 +2848,11 @@ class _ApplyChefButton extends StatefulWidget {
 
 class _ApplyChefButtonState extends State<_ApplyChefButton> {
   bool _showForm = false;
+
+  void _handleSubmitted() {
+    setState(() => _showForm = false);
+    widget.onSubmitted();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2709,9 +2868,9 @@ class _ApplyChefButtonState extends State<_ApplyChefButton> {
             padding: const EdgeInsets.symmetric(vertical: 16),
           ),
           icon: const Icon(Icons.verified_user, color: Colors.orange),
-          label: const Text(
-            'Apply to Become a Verified Chef',
-            style: TextStyle(
+          label: Text(
+            widget.buttonLabel,
+            style: const TextStyle(
                 color: Colors.orange,
                 fontWeight: FontWeight.w600,
                 fontSize: 15),
@@ -2723,20 +2882,25 @@ class _ApplyChefButtonState extends State<_ApplyChefButton> {
       userId: widget.userId,
       displayName: widget.displayName,
       email: widget.email,
+      onSubmitted: _handleSubmitted,
     );
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // CHEF APPLICATION FORM
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _ChefApplicationForm extends StatefulWidget {
   final String userId;
   final String displayName;
   final String email;
+  final VoidCallback onSubmitted;
 
   const _ChefApplicationForm(
-      {required this.userId, required this.displayName, required this.email});
+      {required this.userId,
+      required this.displayName,
+      required this.email,
+      required this.onSubmitted});
 
   @override
   State<_ChefApplicationForm> createState() => _ChefApplicationFormState();
@@ -2830,6 +2994,72 @@ class _ChefApplicationFormState extends State<_ChefApplicationForm> {
               'Please fill all fields and add at least one sample recipe URL.')));
       return;
     }
+    // Show T&C before submitting
+    final agreed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(children: [
+            Icon(Icons.gavel, color: Colors.orange, size: 22),
+            const SizedBox(width: 10),
+            const Text('Terms & Conditions',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          ]),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'By submitting this application, you agree to the following:',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  const SizedBox(height: 14),
+                  _TncRow(icon: Icons.upload_file, text: 'Your personal data (name, email, bio, valid ID, and credentials) will be collected and reviewed by the Dishcovery admin team for verification purposes.'),
+                  _TncRow(icon: Icons.lock_outline, text: 'Your submitted documents will be stored securely and used solely for chef verification. They will not be shared with third parties.'),
+                  _TncRow(icon: Icons.verified_user, text: 'Approval is not guaranteed. The admin team reserves the right to approve or reject any application at their discretion.'),
+                  _TncRow(icon: Icons.star_outline, text: 'Once verified, you agree to follow Dishcovery content guidelines when uploading and selling premium recipes.'),
+                  _TncRow(icon: Icons.monetization_on_outlined, text: 'A platform commission (currently 15%) will be deducted from all premium recipe sales as per the platform revenue policy.'),
+                  _TncRow(icon: Icons.info_outline, text: 'Providing false or misleading information may result in permanent account suspension.'),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'By tapping "I Agree & Submit", you confirm that all information provided is accurate and that you have read and understood these terms.',
+                      style: TextStyle(fontSize: 12, color: Colors.black87),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('I Agree & Submit', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (agreed != true) return;
+
     setState(() => _isSubmitting = true);
     try {
       await UserService.submitChefApplication(
@@ -2844,8 +3074,7 @@ class _ChefApplicationFormState extends State<_ChefApplicationForm> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Application submitted. Await admin review.')));
-        Navigator.pushReplacement(
-            context, MaterialPageRoute(builder: (_) => const HomeScreen()));
+        widget.onSubmitted();
       }
     } catch (e) {
       if (mounted) {
@@ -3050,9 +3279,9 @@ class _ImagePickerField extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // RECIPE DETAIL SCREEN
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class RecipeDetailScreen extends StatefulWidget {
   final Recipe recipe;
 
@@ -3217,7 +3446,7 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
                   children: [
-                    const Text('• ', style: TextStyle(fontSize: 16)),
+                    const Text('â€¢ ', style: TextStyle(fontSize: 16)),
                     Expanded(
                         child: Text(ingredient,
                             style: const TextStyle(fontSize: 16))),
@@ -3317,9 +3546,9 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
   }
 }
 
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // FULL SCREEN IMAGE VIEWER
-// ─────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _FullScreenImageViewer extends StatelessWidget {
   final String imageUrl;
   final String title;
@@ -3356,6 +3585,94 @@ class _FullScreenImageViewer extends StatelessWidget {
               size: 64,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// T&C ROW WIDGET
+class _TncRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _TncRow({required this.icon, required this.text});
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: Colors.orange),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13, color: Colors.black87))),
+        ],
+      ),
+    );
+  }
+}
+
+// USER TRANSACTION CARD WIDGET
+class _UserTransactionCard extends StatelessWidget {
+  final AdminTransaction transaction;
+  const _UserTransactionCard({required this.transaction});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      elevation: 1,
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: Colors.green.shade50,
+          child: const Icon(Icons.receipt_long, color: Colors.green),
+        ),
+        title: Text(
+          transaction.recipeTitle.isNotEmpty
+              ? transaction.recipeTitle
+              : transaction.type,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 4),
+            Text(
+              'Chef: ${transaction.chefName}',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '${transaction.date.toLocal().toString().split(' ').first} • ${transaction.status}',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+            ),
+          ],
+        ),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              'PHP ${transaction.amount.toStringAsFixed(2)}',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Colors.green,
+                fontSize: 16,
+              ),
+            ),
+            Text(
+              transaction.status == 'completed' ? 'Paid' : 'Pending',
+              style: TextStyle(
+                fontSize: 11,
+                color: transaction.status == 'completed' 
+                    ? Colors.green.shade700 
+                    : Colors.orange.shade700,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
       ),
     );

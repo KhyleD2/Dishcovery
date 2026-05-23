@@ -137,6 +137,22 @@ class AdminTransaction {
     required this.date,
   });
 
+  static double _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
+  }
+
+  static DateTime _toDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
+    if (value is String) {
+      return DateTime.tryParse(value) ?? DateTime.now();
+    }
+    return DateTime.now();
+  }
+
   factory AdminTransaction.fromMap(Map<String, dynamic> data, String id) {
     return AdminTransaction(
       id: id,
@@ -146,14 +162,12 @@ class AdminTransaction {
       userName: data['userName'] ?? '',
       recipeId: data['recipeId'] ?? '',
       recipeTitle: data['recipeTitle'] ?? '',
-      amount: (data['amount'] ?? 0).toDouble(),
+      amount: _toDouble(data['amount']),
       type: data['type'] ?? 'recipe_sale',
-      adminCommission: (data['adminCommission'] ?? 0).toDouble(),
-      chefEarnings: (data['chefEarnings'] ?? 0).toDouble(),
+      adminCommission: _toDouble(data['adminCommission']),
+      chefEarnings: _toDouble(data['chefEarnings']),
       status: data['status'] ?? 'completed',
-      date: (data['createdAt'] as Timestamp?)?.toDate() ??
-            (data['date'] as Timestamp?)?.toDate() ??
-            DateTime.now(),
+      date: _toDate(data['createdAt'] ?? data['date']),
     );
   }
 

@@ -63,24 +63,43 @@ class _AuthGateState extends State<AuthGate> {
 
         if (snapshot.hasData) {
           return FutureBuilder<String>(
-            future: UserService.getUserRole(snapshot.data!.uid),
+            future: UserService.getUserRole(
+              snapshot.data!.uid,
+              email: snapshot.data!.email,
+            ),
             builder: (context, roleSnapshot) {
               if (roleSnapshot.connectionState == ConnectionState.waiting) {
                 return const Scaffold(
                   body: Center(child: CircularProgressIndicator()),
                 );
               }
+              if (roleSnapshot.hasError) {
+                return Scaffold(
+                  body: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'Unable to determine account role. ${roleSnapshot.error}',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                );
+              }
 
-              final role = roleSnapshot.data ?? 'user';
+              final role = roleSnapshot.data?.toLowerCase() ?? 'user';
+              final email = snapshot.data!.email?.toLowerCase();
+              final isAdminEmail = email == 'admin@dishcovery.com';
 
               switch (role) {
                 case 'chef':
                   return const ChefDashboardScreen();
                 case 'admin':
                   return const AdminDashboardScreen();
-                case 'user':
                 default:
-                  return const HomeScreen();
+                  return isAdminEmail
+                      ? const AdminDashboardScreen()
+                      : const HomeScreen();
               }
             },
           );

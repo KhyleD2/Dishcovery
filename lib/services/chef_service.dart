@@ -68,7 +68,8 @@ class ChefService {
     double? premiumPrice,
   }) async {
     try {
-      await _firestore.collection('recipes').add({
+      // Create the recipe data
+      final recipeData = {
         'chefId': chefId,
         'chefName': chefName,
         'title': title,
@@ -80,15 +81,18 @@ class ChefService {
         'stepPhotos': stepPhotos,
         'cookTime': cookTime,
         'servings': servings,
-        'rating': 0,
+        'rating': 0.0,
         'reviewCount': 0,
         'isPremium': isPremium,
-        'premiumPrice': premiumPrice,
-        'createdAt': Timestamp.now(),
+        'premiumPrice': premiumPrice ?? 0.0,
+        'createdAt': FieldValue.serverTimestamp(),
         'likes': 0,
-        'likedBy': [],
-        'comments': [],
-      });
+        'likedBy': <String>[],
+        'comments': <Map<String, dynamic>>[],
+      };
+      
+      // Add to Firestore
+      await _firestore.collection('recipes').add(recipeData);
     } catch (e) {
       throw Exception('Failed to create recipe: $e');
     }
@@ -291,14 +295,42 @@ class ChefService {
           .where('chefId', isEqualTo: chefId)
           .get();
 
-      final transactions = snapshot.docs
-          .map((doc) => AdminTransaction.fromMap(doc.data(), doc.id))
-          .toList();
+      final transactions = <AdminTransaction>[];
+      for (final doc in snapshot.docs) {
+        try {
+          transactions.add(AdminTransaction.fromMap(doc.data(), doc.id));
+        } catch (_) {
+          // Skip malformed transaction records to avoid breaking the entire view.
+        }
+      }
 
       transactions.sort((a, b) => b.date.compareTo(a.date));
       return transactions;
     } catch (e) {
       throw Exception('Failed to fetch chef transactions: $e');
+    }
+  }
+
+  static Future<List<AdminTransaction>> getUserTransactions(String userId) async {
+    try {
+      final snapshot = await _firestore
+          .collection('transactions')
+          .where('userId', isEqualTo: userId)
+          .get();
+
+      final transactions = <AdminTransaction>[];
+      for (final doc in snapshot.docs) {
+        try {
+          transactions.add(AdminTransaction.fromMap(doc.data(), doc.id));
+        } catch (_) {
+          // Skip malformed transaction records to avoid breaking the entire view.
+        }
+      }
+
+      transactions.sort((a, b) => b.date.compareTo(a.date));
+      return transactions;
+    } catch (e) {
+      throw Exception('Failed to fetch user transactions: $e');
     }
   }
 }

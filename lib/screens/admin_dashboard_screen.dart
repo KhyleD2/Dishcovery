@@ -161,7 +161,7 @@ class _RevenueChartSectionState extends State<RevenueChartSection> {
                   .map((point) => Chip(
                         backgroundColor: Colors.orange.shade50,
                         label: Text(
-                          '${point.label}: ₱${point.value.toStringAsFixed(0)}',
+                          '${point.label}: PHP ${point.value.toStringAsFixed(0)}',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ))
@@ -197,9 +197,9 @@ class RevenueLineChart extends StatelessWidget {
   }
 
   String _formatCurrency(double value) {
-    if (value >= 1000000) return '₱${(value / 1000000).toStringAsFixed(1)}M';
-    if (value >= 1000) return '₱${(value / 1000).toStringAsFixed(1)}k';
-    return '₱${value.toStringAsFixed(0)}';
+    if (value >= 1000000) return 'PHP ${(value / 1000000).toStringAsFixed(1)}M';
+    if (value >= 1000) return 'PHP ${(value / 1000).toStringAsFixed(1)}k';
+    return 'PHP ${value.toStringAsFixed(0)}';
   }
 
   @override
@@ -480,7 +480,9 @@ class _VerifyChefSection extends StatefulWidget {
 }
 
 class _VerifyChefSectionState extends State<_VerifyChefSection> {
-  late Future<List<ChefApplication>> _future;
+  List<ChefApplication> _applications = [];
+  bool _isLoading = false;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -488,78 +490,119 @@ class _VerifyChefSectionState extends State<_VerifyChefSection> {
     _refresh();
   }
 
-  void _refresh() {
+  Future<void> _refresh() async {
     setState(() {
-      _future = AdminService.getPendingChefApplications();
+      _isLoading = true;
+      _errorMessage = null;
     });
+
+    try {
+      final applications = await AdminService.getPendingChefApplications();
+      if (mounted) {
+        setState(() {
+          _applications = applications;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = e.toString();
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<ChefApplication>>(
-      future: _future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-              child: CircularProgressIndicator(color: Colors.orange));
-        }
-        if (snapshot.hasError) {
-          return Center(
-              child: Text('Error: ${snapshot.error}',
-                  style: const TextStyle(color: Colors.red)));
-        }
-
-        final applications = snapshot.data ?? [];
-
-        if (applications.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                CircleAvatar(
-                  radius: 40,
-                  backgroundColor: Colors.orange.shade100,
-                  child: const Icon(Icons.check,
-                      size: 40, color: Colors.orange),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'No pending chef applications',
-                  style: TextStyle(fontSize: 16, color: Colors.grey),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return RefreshIndicator(
-          color: Colors.orange,
-          onRefresh: () async => _refresh(),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Header
-              const Text(
-                'Chef Applications',
-                style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.orange),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${applications.length} pending application${applications.length != 1 ? 's' : ''}',
-                style: const TextStyle(fontSize: 16, color: Colors.black87),
-              ),
-              const SizedBox(height: 20),
-              ...applications.map((app) => _ChefApplicationCard(
-                    app: app,
-                    onActionDone: _refresh,
-                  )),
-            ],
+    return RefreshIndicator(
+      color: Colors.orange,
+      onRefresh: _refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Header
+          const Text(
+            'Chef Applications',
+            style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: Colors.orange),
           ),
-        );
-      },
+          const SizedBox(height: 8),
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: CircularProgressIndicator(color: Colors.orange),
+              ),
+            )
+          else if (_errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Column(
+                children: [
+                  Icon(Icons.error_outline, size: 48, color: Colors.orange.shade300),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Unable to load applications',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Please check your Firestore configuration',
+                    style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: _refresh,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.orange,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (_applications.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CircleAvatar(
+                      radius: 40,
+                      backgroundColor: Colors.orange.shade100,
+                      child: const Icon(Icons.check,
+                          size: 40, color: Colors.orange),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'No pending chef applications',
+                      style: TextStyle(fontSize: 16, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            Text(
+              '${_applications.length} pending application${_applications.length != 1 ? 's' : ''}',
+              style: const TextStyle(fontSize: 16, color: Colors.black87),
+            ),
+            const SizedBox(height: 20),
+            ..._applications.map((app) => _ChefApplicationCard(
+                  app: app,
+                  onActionDone: _refresh,
+                )),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1090,59 +1133,136 @@ class _ImageViewerScreen extends StatelessWidget {
 // MODERATE CONTENT SECTION  (unchanged logic, styling refreshed)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _ModerateContentSection extends StatelessWidget {
+class _ModerateContentSection extends StatefulWidget {
   const _ModerateContentSection();
 
   @override
+  State<_ModerateContentSection> createState() => _ModerateContentSectionState();
+}
+
+class _ModerateContentSectionState extends State<_ModerateContentSection> {
+  List<ReportedContent> _reports = [];
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final reports = await AdminService.getPendingReports();
+      if (mounted) {
+        setState(() {
+          _reports = reports;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = e.toString();
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<ReportedContent>>(
-      future: AdminService.getPendingReports(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-              child: CircularProgressIndicator(color: Colors.orange));
-        }
-        if (snapshot.hasError) {
-          return Center(
-              child: Text('Error: ${snapshot.error}',
-                  style: const TextStyle(color: Colors.red)));
-        }
-
-        final reports = snapshot.data ?? [];
-
-        if (reports.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                CircleAvatar(
-                  radius: 40,
-                  backgroundColor: Colors.orange.shade100,
-                  child: const Icon(Icons.check,
-                      size: 40, color: Colors.orange),
+    return RefreshIndicator(
+      color: Colors.orange,
+      onRefresh: _refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Moderate Content',
+            style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: Colors.orange),
+          ),
+          const SizedBox(height: 8),
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: CircularProgressIndicator(color: Colors.orange),
+              ),
+            )
+          else if (_errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Column(
+                children: [
+                  Icon(Icons.error_outline, size: 48, color: Colors.orange.shade300),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Unable to load reports',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Please check your Firestore configuration',
+                    style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: _refresh,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.orange,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (_reports.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CircleAvatar(
+                      radius: 40,
+                      backgroundColor: Colors.orange.shade100,
+                      child: const Icon(Icons.check,
+                          size: 40, color: Colors.orange),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('No pending reports',
+                        style: TextStyle(fontSize: 16, color: Colors.grey)),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                const Text('No pending reports',
-                    style: TextStyle(fontSize: 16, color: Colors.grey)),
-              ],
-            ),
-          );
-        }
-
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: reports.length,
-          itemBuilder: (context, index) =>
-              _ReportedContentCard(report: reports[index]),
-        );
-      },
+              ),
+            )
+          else
+            ..._reports.map((report) => _ReportedContentCard(
+                  report: report,
+                  onActionDone: _refresh,
+                )),
+        ],
+      ),
     );
   }
 }
 
 class _ReportedContentCard extends StatefulWidget {
   final ReportedContent report;
-  const _ReportedContentCard({required this.report});
+  final VoidCallback onActionDone;
+  const _ReportedContentCard({required this.report, required this.onActionDone});
 
   @override
   State<_ReportedContentCard> createState() => _ReportedContentCardState();
@@ -1233,6 +1353,7 @@ class _ReportedContentCardState extends State<_ReportedContentCard> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Content removed successfully')));
+        widget.onActionDone();
       }
     } catch (e) {
       if (context.mounted) {
@@ -1251,6 +1372,7 @@ class _ReportedContentCardState extends State<_ReportedContentCard> {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Report dismissed')));
+        widget.onActionDone();
       }
     } catch (e) {
       if (context.mounted) {
@@ -1306,8 +1428,27 @@ class _ManageTransactionsSectionState
         }
         if (snapshot.hasError) {
           return Center(
-              child: Text('Error: ${snapshot.error}',
-                  style: const TextStyle(color: Colors.red)));
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.error_outline, size: 48, color: Colors.orange.shade300),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Unable to load transactions',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Please check your Firestore configuration',
+                    style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          );
         }
 
         final docs = snapshot.data?.docs ?? [];
@@ -1346,7 +1487,7 @@ class _ManageTransactionsSectionState
                   children: [
                     _StatItem(
                       label: 'Admin Revenue',
-                      value: '₱${totalAdminRevenue.toStringAsFixed(2)}',
+                      value: 'PHP ${totalAdminRevenue.toStringAsFixed(2)}',
                     ),
                     _StatItem(
                       label: 'Completed',
@@ -1517,7 +1658,7 @@ class _AdminSettingsSectionState extends State<_AdminSettingsSection> {
           _AnalyticsCard(
               title: 'Revenue',
               value:
-                  '₱${(_analytics['totalRevenue'] ?? 0).toStringAsFixed(2)}'),
+                  'PHP ${(_analytics['totalRevenue'] ?? 0).toStringAsFixed(2)}'),
           _AnalyticsCard(
               title: 'Completed',
               value: '${_analytics['completedTransactions'] ?? 0}'),

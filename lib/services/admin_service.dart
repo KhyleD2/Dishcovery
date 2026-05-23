@@ -31,6 +31,15 @@ class AdminService {
       await _firestore.collection('users').doc(uid).update({
         'role': 'chef',
       });
+      await _firestore.collection('notifications').add({
+        'recipientId': uid,
+        'actorId': '',
+        'actorName': 'Dishcovery Admin',
+        'type': 'application_approved',
+        'message': 'Your chef application has been approved. You are now a verified chef.',
+        'isRead': false,
+        'createdAt': Timestamp.now(),
+      });
     } catch (e) {
       throw Exception('Failed to approve chef application: $e');
     }
@@ -38,9 +47,23 @@ class AdminService {
 
   static Future<void> rejectChefApplication(String applicationId) async {
     try {
+      final applicationDoc = await _firestore.collection('chef_applications').doc(applicationId).get();
+      final recipientUid = applicationDoc.data()?['uid'] as String? ?? '';
+
       await _firestore.collection('chef_applications').doc(applicationId).update({
         'status': 'rejected',
       });
+      if (recipientUid.isNotEmpty) {
+        await _firestore.collection('notifications').add({
+          'recipientId': recipientUid,
+          'actorId': '',
+          'actorName': 'Dishcovery Admin',
+          'type': 'application_rejected',
+          'message': 'Your chef application has been rejected. Please submit another application with updated details.',
+          'isRead': false,
+          'createdAt': Timestamp.now(),
+        });
+      }
     } catch (e) {
       throw Exception('Failed to reject chef application: $e');
     }
